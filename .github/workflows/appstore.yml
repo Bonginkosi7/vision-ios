@@ -103,6 +103,15 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             | tail -40
 
+      - name: Show the app's name, version and build as they are inside the archive
+        shell: bash
+        run: |
+          APP=$(ls -d "$RUNNER_TEMP"/VisionIOS.xcarchive/Products/Applications/*.app | head -1)
+          echo "App bundle: $APP"
+          for key in CFBundleDisplayName CFBundleName CFBundleExecutable CFBundleShortVersionString CFBundleVersion CFBundleIdentifier; do
+            echo "$key = $(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist" 2>&1)"
+          done
+
       - name: Export, sign for the App Store and upload
         shell: bash
         run: |
