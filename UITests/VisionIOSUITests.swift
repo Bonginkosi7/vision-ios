@@ -1989,6 +1989,42 @@ final class VisionIOSUITests: XCTestCase {
         XCTAssertEqual(relaunched.buttons["tabCountLabel"].label, tabCount, "the same number of tabs should be open as before")
     }
 
+    /// A tab closed from the switcher shows under "Recently closed tabs" on the home page, and tapping it opens the page again.
+    func test_recentlyClosedTabsListsAClosedPageAndReopensIt() {
+        let app = XCUIApplication()
+        launchApp(app, extraArguments: ["-UITestRecentlyClosed"])
+
+        // A second tab holds the page; the first stays a blank home page to land on after closing it.
+        openMenu(app, item: "menu_newTab")
+        let addressField = app.textFields["addressBarField"]
+        XCTAssertTrue(addressField.waitForExistence(timeout: 5))
+        navigate(app: app, addressField: addressField, to: "example.com")
+        assertAddressBarEventuallyShows(addressField, "https://example.com/", in: self)
+
+        let tabCountButton = app.buttons["tabCountLabel"]
+        tabCountButton.tap()
+        let newTabRow = app.buttons.element(matching: NSPredicate(format: "identifier BEGINSWITH 'tabRow_' AND label CONTAINS 'New Tab'"))
+        XCTAssertTrue(newTabRow.waitForExistence(timeout: 5))
+        newTabRow.tap()
+
+        tabCountButton.tap()
+        let exampleRow = app.buttons.element(matching: NSPredicate(format: "identifier BEGINSWITH 'tabRow_' AND label CONTAINS 'example.com'"))
+        XCTAssertTrue(exampleRow.waitForExistence(timeout: 5))
+        exampleRow.swipeLeft()
+        let closeButton = app.buttons.element(matching: NSPredicate(format: "identifier BEGINSWITH 'btnCloseTab_'"))
+        XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+        closeButton.tap()
+        app.navigationBars.buttons["Done"].tap()
+
+        // Back on the home page, the closed page is the first entry in the list.
+        let row = app.buttons["recentlyClosedRow_0"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "the closed page should be listed on the home page")
+        scrollIntoView(row, in: app)
+        XCTAssertTrue(row.label.contains("Example"), "the row names the closed page, got: \(row.label)")
+        row.tap()
+        assertAddressBarEventuallyShows(app.textFields["addressBarField"], "https://example.com/", in: self)
+    }
+
     /// Real New Tab page proof — found as a major, previously-
     /// undisclosed gap during a cross-source design sweep: this screen
     /// had stayed at its original Phase 1 cut (bookmarks row only) even
@@ -2606,18 +2642,12 @@ final class VisionIOSUITests: XCTestCase {
         let app = XCUIApplication()
         launchApp(app)
 
-        let shortcutsRow = app.scrollViews["newTabShortcutsRow"]
-        XCTAssertTrue(shortcutsRow.waitForExistence(timeout: 5), "expected the real shortcuts row to render on a fresh launch")
-
+        // The favourites are a grid of four to a row (like Safari's start page), inside the home page's own scrolling.
         let addTile = app.buttons["newTabAddShortcut"]
-        XCTAssertTrue(addTile.waitForExistence(timeout: 5), "expected a real default-seeded shortcut row plus a trailing Add tile")
-        // Six real default shortcuts plus this trailing Add tile overflow a
-        // real iPhone's width, so — exactly like a real user would — this
-        // scrolls the row to bring Add into view before tapping it. A
-        // first real CI run tried tapping it unscrolled and failed with
-        // "Activation point invalid": the element exists in the
-        // accessibility tree but isn't actually on screen yet.
-        shortcutsRow.swipeLeft()
+        XCTAssertTrue(addTile.waitForExistence(timeout: 5), "expected a real default-seeded favourites grid plus a trailing Add tile")
+        // Scroll the page to bring Add into view before tapping it: an element can exist in the accessibility tree
+        // without being on screen yet ("Activation point invalid").
+        scrollIntoView(addTile, in: app)
         addTile.tap()
 
         let titleField = app.alerts.textFields.element(boundBy: 0)
@@ -2637,9 +2667,8 @@ final class VisionIOSUITests: XCTestCase {
         }
         XCTAssertTrue(newTile.exists, "expected the real newly-added shortcut to appear in the row")
 
-        // Same real overflow as the Add tile above: the new shortcut lands
-        // at the end of the row, past the six real defaults.
-        shortcutsRow.swipeLeft()
+        // The new shortcut lands at the end of the grid, after the six real defaults.
+        scrollIntoView(newTile, in: app)
         newTile.tap()
         let addressField = app.textFields["addressBarField"]
         assertAddressBarEventuallyShows(addressField, "https://example.com/", in: self)
@@ -2647,11 +2676,9 @@ final class VisionIOSUITests: XCTestCase {
         // A fresh New Tab to get back to the shortcuts row, then remove
         // the real shortcut just added via its real long-press menu.
         openMenu(app, item: "menu_newTab")
-        let shortcutsRowAgain = app.scrollViews["newTabShortcutsRow"]
-        XCTAssertTrue(shortcutsRowAgain.waitForExistence(timeout: 5))
         let tileAgain = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'newTabShortcut_' AND label == %@", "UI Test Shortcut")).firstMatch
         XCTAssertTrue(tileAgain.waitForExistence(timeout: 5))
-        shortcutsRowAgain.swipeLeft()
+        scrollIntoView(tileAgain, in: app)
         tileAgain.press(forDuration: 1.0)
 
         let removeButton = app.buttons["Remove"]

@@ -45,6 +45,10 @@ struct NewTabView: View {
     let typedText: String
     /// False normally; true in split view, where the bottom field belongs to the other pane so this page keeps its own box.
     let showsSearchField: Bool
+    /// Pages closed lately (newest first), and what to do when one is picked or the list is cleared.
+    let recentlyClosed: [RecentlyClosedTabs.Entry]
+    let onReopenClosed: (RecentlyClosedTabs.Entry) -> Void
+    let onClearClosed: () -> Void
     let onNavigate: (String) -> Void
     let onAskVision: (String) -> Void
     let onOpen: (HomeDestination) -> Void
@@ -74,8 +78,11 @@ struct NewTabView: View {
     @AppStorage(AppSettings.weatherEnabledKey) private var weatherEnabled = true
     @ObservedObject private var weather = WeatherService.shared
 
-    /// Shortcut icons: 44pt (they were 52 and read as too large).
-    private static let shortcutIconSize: CGFloat = 44
+    /// Favourites: a 64pt tile with the site's icon at 34pt inside it, four to a row (like Safari's start page).
+    private static let favouriteTileSize: CGFloat = 64
+    /// Seven favourites plus the Add tile fill two rows; "Show all" opens up the rest.
+    private static let favouritesCollapsedCount = 7
+    @State private var showAllFavourites = false
 
     private var mode: HomeConnectivityMode {
         .resolve(deviceOnline: connectivity.isOnline, offlineModeEnabled: offlineModeEnabled)
@@ -116,7 +123,8 @@ struct NewTabView: View {
                         .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 8)
 
                     VStack(alignment: .leading, spacing: 22) {
-                        shortcutsRow
+                        favouritesSection.padding(.horizontal, 20)
+                        recentlyClosedSection
                         OfflineModelPromptCard().padding(.horizontal, 20)
                         advisorNudge.padding(.horizontal, 20)
                         featureCards.padding(.horizontal, 20)
@@ -308,29 +316,57 @@ struct NewTabView: View {
 
     // MARK: - Shortcuts
 
-    private var shortcutsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(shortcuts) { shortcut in
+    private var visibleShortcuts: [Shortcut] {
+        showAllFavourites ? shortcuts : Array(shortcuts.prefix(Self.favouritesCollapsedCount))
+    }
+
+    private var favouritesSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Favourites").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                Spacer()
+                if shortcuts.count > Self.favouritesCollapsedCount {
+                    Button(showAllFavourites ? "Show less" : "Show all ›") {
+                        withAnimation(.easeInOut(duration: 0.2)) { showAllFavourites.toggle() }
+                    }
+                    .font(.system(size: 13)).foregroundStyle(HomeTheme.textSecondary)
+                    .accessibilityIdentifier("newTabFavouritesShowAll")
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4), alignment: .center, spacing: 16) {
+                ForEach(visibleShortcuts) { shortcut in
                     shortcutTile(shortcut)
                 }
                 addShortcutTile
             }
-            .padding(.horizontal, 20)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("newTabShortcutsRow")
         }
-        .accessibilityIdentifier("newTabShortcutsRow")
+    }
+
+    private func favouriteTileBackground() -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.09))
+            RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(HomeTheme.stroke, lineWidth: 1)
+        }
     }
 
     private func shortcutTile(_ shortcut: Shortcut) -> some View {
         Button(action: { onNavigate(shortcut.url) }) {
-            VStack(spacing: 6) {
-                FaviconView(host: shortcutFaviconHost(shortcut.url), size: Self.shortcutIconSize, remoteLookup: true)
+            VStack(spacing: 7) {
+                ZStack {
+                    favouriteTileBackground()
+                    FaviconView(host: shortcutFaviconHost(shortcut.url), size: 34, remoteLookup: true)
+                }
+                .frame(width: Self.favouriteTileSize, height: Self.favouriteTileSize)
                 Text(shortcut.title)
-                    .font(.system(size: 11)).foregroundStyle(HomeTheme.textSecondary)
+                    .font(.system(size: 12)).foregroundStyle(HomeTheme.textSecondary)
                     .lineLimit(1)
-                    .frame(width: 64)
+                    .frame(maxWidth: .infinity)
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(shortcut.title)
         .accessibilityIdentifier("newTabShortcut_\(shortcut.id ?? 0)")
         .contextMenu {
             Button("Remove", role: .destructive) {
@@ -342,17 +378,61 @@ struct NewTabView: View {
 
     private var addShortcutTile: some View {
         Button(action: { showAddShortcut = true }) {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Self.shortcutIconSize * 0.26, style: .continuous).fill(Color.white.opacity(0.10))
-                    RoundedRectangle(cornerRadius: Self.shortcutIconSize * 0.26, style: .continuous).stroke(HomeTheme.stroke, lineWidth: 1)
-                    Image(systemName: "plus").foregroundStyle(.white)
+                    favouriteTileBackground()
+                    Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(.white)
                 }
-                .frame(width: Self.shortcutIconSize, height: Self.shortcutIconSize)
-                Text("Add").font(.system(size: 11)).foregroundStyle(HomeTheme.textSecondary)
+                .frame(width: Self.favouriteTileSize, height: Self.favouriteTileSize)
+                Text("Add").font(.system(size: 12)).foregroundStyle(HomeTheme.textSecondary)
             }
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add shortcut")
         .accessibilityIdentifier("newTabAddShortcut")
+    }
+
+    // MARK: - Recently closed tabs
+
+    /// Pages closed lately, newest first, one tap to bring one back. Hidden while there is nothing to show.
+    @ViewBuilder
+    private var recentlyClosedSection: some View {
+        let shown = Array(recentlyClosed.prefix(5))
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Recently closed tabs").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                    Spacer()
+                    Button("Clear all", action: onClearClosed)
+                        .font(.system(size: 13)).foregroundStyle(HomeTheme.textSecondary)
+                        .accessibilityIdentifier("recentlyClosedClear")
+                }
+                VStack(spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
+                        Button(action: { onReopenClosed(entry) }) {
+                            HStack(spacing: 12) {
+                                FaviconView(host: FaviconCache.host(from: entry.url) ?? entry.url, size: 20, remoteLookup: true)
+                                Text(entry.title.isEmpty ? (FaviconCache.host(from: entry.url) ?? entry.url) : entry.title)
+                                    .font(.system(size: 14)).foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 46)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("recentlyClosedRow_\(index)")
+                        if index < shown.count - 1 {
+                            Rectangle().fill(HomeTheme.stroke).frame(height: 1).padding(.leading, 46)
+                        }
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(HomeTheme.stroke, lineWidth: 1))
+            }
+            .padding(.horizontal, 20)
+        }
     }
 
     /// web.whatsapp.com has no favicon of its own indexed by the lookup

@@ -28,6 +28,21 @@ final class TabManager: ObservableObject {
     private var isRestoring = false
     private var tabObservers: [UUID: AnyCancellable] = [:]
 
+    /// Pages closed lately, newest first, for the home page's "Recently closed tabs".
+    @Published private(set) var recentlyClosed: [RecentlyClosedTabs.Entry] = []
+    private static let recentlyClosedKey = "vision.recentlyClosedTabs.v1"
+    /// The UI tests start with an empty list (so one test's closed tabs don't appear on another's home page) unless a test asks.
+    private static var remembersClosedTabs: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return !arguments.contains("-UITestSkipSplash") || arguments.contains("-UITestRecentlyClosed")
+    }
+
+    init() {
+        if Self.remembersClosedTabs, let data = UserDefaults.standard.data(forKey: Self.recentlyClosedKey) {
+            recentlyClosed = RecentlyClosedTabs.decode(data)
+        }
+    }
+
     var activeTab: BrowserTab? {
         guard tabs.indices.contains(activeTabIndex) else { return nil }
         return tabs[activeTabIndex]
@@ -103,6 +118,7 @@ final class TabManager: ObservableObject {
     func closeTab(_ tab: BrowserTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         tabObservers[tab.id] = nil
+        recordClosed(tab)
         defer { persistSession() }
         // Closing one side of a split ends the split; the other side carries on as the one visible tab.
         if let pair = splitIDs, pair.contains(tab.id) {
@@ -262,6 +278,37 @@ final class TabManager: ObservableObject {
         let saved = UserDefaults.standard.stringArray(forKey: Self.pinnedDefaultsKey) ?? []
         for url in PinnedTabs.sanitize(saved) {
             addRestoredTab(url: url, title: "", pinned: true)
+        }
+    }
+
+    // MARK: - Recently closed tabs
+
+    private func recordClosed(_ tab: BrowserTab) {
+        guard Self.remembersClosedTabs, !tab.isPrivate, !tab.isNewTab else { return }
+        recentlyClosed = RecentlyClosedTabs.adding(.init(url: tab.url, title: tab.title), to: recentlyClosed)
+        saveRecentlyClosed()
+    }
+
+    /// Opens a recently closed page again — in place when the tab on screen is a blank New Tab (the home page it was picked
+    /// from), otherwise in a tab of its own.
+    func reopenClosedTab(_ entry: RecentlyClosedTabs.Entry) {
+        recentlyClosed = RecentlyClosedTabs.removing(url: entry.url, from: recentlyClosed)
+        saveRecentlyClosed()
+        if let active = activeTab, active.isNewTab, !isSplit {
+            navigateActiveTab(to: entry.url)
+        } else {
+            createTab(url: entry.url)
+        }
+    }
+
+    func clearRecentlyClosed() {
+        recentlyClosed = []
+        saveRecentlyClosed()
+    }
+
+    private func saveRecentlyClosed() {
+        if let data = RecentlyClosedTabs.encode(recentlyClosed) {
+            UserDefaults.standard.set(data, forKey: Self.recentlyClosedKey)
         }
     }
 

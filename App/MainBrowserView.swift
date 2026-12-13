@@ -762,6 +762,9 @@ struct MainBrowserView: View {
             // On the home page the bottom address field is the one being typed in; hand it over, and empty it once used.
             typedText: isSplit ? "" : addressText,
             showsSearchField: isSplit,
+            recentlyClosed: tabManager.recentlyClosed,
+            onReopenClosed: { tabManager.reopenClosedTab($0) },
+            onClearClosed: { tabManager.clearRecentlyClosed() },
             onNavigate: { destination in
                 if isSplit { tabManager.navigate(tab, to: destination) } else { tabManager.navigateActiveTab(to: destination) }
             },
@@ -1014,6 +1017,9 @@ private struct ActiveTabContent: View {
     let typedText: String
     /// Only in split view, where the bottom field belongs to the other pane.
     let showsSearchField: Bool
+    let recentlyClosed: [RecentlyClosedTabs.Entry]
+    let onReopenClosed: (RecentlyClosedTabs.Entry) -> Void
+    let onClearClosed: () -> Void
     let onNavigate: (String) -> Void
     let onAskVision: (String) -> Void
     let onOpen: (HomeDestination) -> Void
@@ -1025,6 +1031,7 @@ private struct ActiveTabContent: View {
                 bookmarkStore: bookmarkStore, offlineStore: offlineStore, wellbeingStore: wellbeingStore, rewardStore: rewardStore,
                 shortcutStore: shortcutStore,
                 typedText: typedText, showsSearchField: showsSearchField,
+                recentlyClosed: recentlyClosed, onReopenClosed: onReopenClosed, onClearClosed: onClearClosed,
                 onNavigate: onNavigate, onAskVision: onAskVision, onOpen: onOpen, onOpenSavedPage: onOpenSavedPage
             )
         } else {
