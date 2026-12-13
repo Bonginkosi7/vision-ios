@@ -113,6 +113,10 @@ struct MainBrowserView: View {
             addressBar
         }
         .background(DesignSystem.bgCanvas.ignoresSafeArea())
+        .onChange(of: scenePhase) { phase in
+            // iOS may end the app without warning once it is in the background, so the open tabs are saved on the way out.
+            if phase != .active { tabManager.persistSession() }
+        }
         .overlay {
             // Real privacy for the real content, not just a label — the
             // iOS counterpart of PrivateBrowsingActivity.kt's own
@@ -140,8 +144,7 @@ struct MainBrowserView: View {
         }
         .onAppear {
             if tabManager.tabs.isEmpty {
-                tabManager.restorePinnedTabs()
-                tabManager.createTab(url: nil)
+                tabManager.restoreSession()
             }
             // Startup hygiene matching Android's own FocusManager wiring:
             // a session row left open by a process that died mid-session
@@ -347,15 +350,18 @@ struct MainBrowserView: View {
             .contentShape(Rectangle())
     }
 
+    /// The address field shows on every page and on the home page — except in split view, where a pane showing the home page has its own.
+    private var showsAddressField: Bool { !onHomePage || !tabManager.isSplit }
+
     @ViewBuilder
     private var addressBar: some View {
         // Safari layout: the address field gets the full width on its own
         // row; the six controls sit below it, spread evenly, each in its
         // own 44pt target.
         VStack(spacing: 2) {
-            // The address bar belongs to pages: on the home page the search box up top is where you type, so only
-            // the Focus / Private markers (when they apply) stay down here.
-            if !onHomePage {
+            // The address bar is where you type, on the home page as well as on pages (like Safari). In split view the
+            // home pane keeps its own search box, so only the Focus / Private markers show here.
+            if showsAddressField {
                 HStack(spacing: 8) {
                     TextField("Search or enter address", text: $addressText, onCommit: navigateFromAddressBar)
                         .focused($addressFocused)
@@ -364,6 +370,8 @@ struct MainBrowserView: View {
                         .font(.system(size: 15))
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
+                        .keyboardType(.webSearch)
+                        .submitLabel(.go)
                         .frame(height: 40)
                         .padding(.horizontal, 14)
                         // Direct port of bg_address_bar.xml: a true pill (radius ==
@@ -733,7 +741,7 @@ struct MainBrowserView: View {
             .onReceive(tab.$requestsDesktopSite) { activeDesktopSite = $0 }
             .onReceive(tab.$isNewTab) { isHome in
                 onHomePage = isHome
-                refreshBookmarkState()
+                syncAddressBar()
             }
         } else {
             ProgressView().tint(.white)
@@ -751,10 +759,16 @@ struct MainBrowserView: View {
             wellbeingStore: wellbeingStore,
             rewardStore: rewardStore,
             shortcutStore: shortcutStore,
+            // On the home page the bottom address field is the one being typed in; hand it over, and empty it once used.
+            typedText: isSplit ? "" : addressText,
+            showsSearchField: isSplit,
             onNavigate: { destination in
                 if isSplit { tabManager.navigate(tab, to: destination) } else { tabManager.navigateActiveTab(to: destination) }
             },
-            onAskVision: { query in askVisionRequest = AskVisionRequest(query: query.isEmpty ? nil : query) },
+            onAskVision: { query in
+                askVisionRequest = AskVisionRequest(query: query.isEmpty ? nil : query)
+                if !isSplit { addressText = "" }
+            },
             onOpen: { destination in openHome(destination) },
             onOpenSavedPage: { fileURL in tabManager.openOfflineFile(fileURL) }
         )
@@ -882,6 +896,12 @@ struct MainBrowserView: View {
     private func reloadActiveTab() { tabManager.activeTab?.webView.reload() }
 
     private func syncAddressBar() {
+        // The home page has no address: whatever is being typed there stays, otherwise the field is empty.
+        if tabManager.activeTab?.isNewTab ?? true {
+            if !addressFocused { addressText = "" }
+            refreshBookmarkState()
+            return
+        }
         let url = tabManager.activeTab?.url ?? ""
         addressText = addressFocused ? url : AddressDisplay.text(for: url)
         refreshBookmarkState()
@@ -990,6 +1010,10 @@ private struct ActiveTabContent: View {
     let wellbeingStore: WellbeingStore
     let rewardStore: RewardStore
     let shortcutStore: ShortcutStore
+    /// What has been typed in the bottom address field, for the home page's Ask VISION button.
+    let typedText: String
+    /// Only in split view, where the bottom field belongs to the other pane.
+    let showsSearchField: Bool
     let onNavigate: (String) -> Void
     let onAskVision: (String) -> Void
     let onOpen: (HomeDestination) -> Void
@@ -1000,6 +1024,7 @@ private struct ActiveTabContent: View {
             NewTabView(
                 bookmarkStore: bookmarkStore, offlineStore: offlineStore, wellbeingStore: wellbeingStore, rewardStore: rewardStore,
                 shortcutStore: shortcutStore,
+                typedText: typedText, showsSearchField: showsSearchField,
                 onNavigate: onNavigate, onAskVision: onAskVision, onOpen: onOpen, onOpenSavedPage: onOpenSavedPage
             )
         } else {

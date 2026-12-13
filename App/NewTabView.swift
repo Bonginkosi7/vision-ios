@@ -41,6 +41,10 @@ struct NewTabView: View {
     @ObservedObject var wellbeingStore: WellbeingStore
     @ObservedObject var rewardStore: RewardStore
     @ObservedObject var shortcutStore: ShortcutStore
+    /// What has been typed in the address field at the bottom of the screen (the search box lives there, like Safari).
+    let typedText: String
+    /// False normally; true in split view, where the bottom field belongs to the other pane so this page keeps its own box.
+    let showsSearchField: Bool
     let onNavigate: (String) -> Void
     let onAskVision: (String) -> Void
     let onOpen: (HomeDestination) -> Void
@@ -234,40 +238,42 @@ struct NewTabView: View {
 
     private var askVisionBox: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .medium)).foregroundStyle(HomeTheme.textSecondary)
-                    .accessibilityHidden(true)
-                // The place to type on the home page: a web address opens that site, anything else is a web search —
-                // either way it takes the person into the browser, where the address bar then appears.
-                TextField(
-                    "", text: $askText,
-                    prompt: Text("Search or type URL").foregroundColor(Color.white.opacity(0.5))
-                )
-                .textFieldStyle(.plain)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-                .keyboardType(.webSearch)
-                .submitLabel(.go)
-                .onSubmit(submitSearch)
-                .foregroundStyle(.white)
-                .accessibilityLabel("Search or type URL")
-                .accessibilityIdentifier("addressBarField")
-                Button(action: submitSearch) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white))
+            if showsSearchField {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 16, weight: .medium)).foregroundStyle(HomeTheme.textSecondary)
+                        .accessibilityHidden(true)
+                    // The place to type on the home page: a web address opens that site, anything else is a web search —
+                    // either way it takes the person into the browser, where the address bar then appears.
+                    TextField(
+                        "", text: $askText,
+                        prompt: Text("Search or type URL").foregroundColor(Color.white.opacity(0.5))
+                    )
+                    .textFieldStyle(.plain)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .keyboardType(.webSearch)
+                    .submitLabel(.go)
+                    .onSubmit(submitSearch)
+                    .foregroundStyle(.white)
+                    .accessibilityLabel("Search or type URL")
+                    .accessibilityIdentifier("addressBarField")
+                    Button(action: submitSearch) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white))
+                    }
+                    .accessibilityLabel("Go")
+                    .accessibilityIdentifier("newTabAskSubmit")
                 }
-                .accessibilityLabel("Go")
-                .accessibilityIdentifier("newTabAskSubmit")
+                .padding(.leading, 18).padding(.trailing, 10)
+                .frame(height: 56)
+                .background(Capsule().fill(Color.black.opacity(0.42)))
+                .overlay(Capsule().stroke(HomeTheme.stroke, lineWidth: 1))
+                .shadow(color: .black.opacity(0.3), radius: 12, x: 0, y: 6)
             }
-            .padding(.leading, 18).padding(.trailing, 10)
-            .frame(height: 56)
-            .background(Capsule().fill(Color.black.opacity(0.42)))
-            .overlay(Capsule().stroke(HomeTheme.stroke, lineWidth: 1))
-            .shadow(color: .black.opacity(0.3), radius: 12, x: 0, y: 6)
 
             // Opens Ask VISION — with what was typed as the question, if anything was.
             Button(action: openAIMode) {
@@ -295,7 +301,7 @@ struct NewTabView: View {
     }
 
     private func openAIMode() {
-        let trimmed = askText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = (showsSearchField ? askText : typedText).trimmingCharacters(in: .whitespacesAndNewlines)
         askText = ""
         onAskVision(trimmed)
     }

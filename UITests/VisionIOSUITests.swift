@@ -1930,7 +1930,6 @@ final class VisionIOSUITests: XCTestCase {
     }
 
     /// Back goes to the previous page, and from a tab's first page back to the home page; Forward undoes each step.
-    /// The bottom address bar appears only once a page is open.
     func test_backAndForwardWalkThroughPagesAndTheHomePage() {
         let app = XCUIApplication()
         launchApp(app)
@@ -1968,6 +1967,28 @@ final class VisionIOSUITests: XCTestCase {
         XCTAssertFalse(app.buttons["newTabAIMode"].exists)
     }
 
+    /// Open tabs come back when the app is closed and opened again. They used to vanish: only pinned tabs were remembered.
+    func test_openTabsComeBackAfterTheAppIsClosedAndReopened() {
+        let app = XCUIApplication()
+        launchApp(app)
+
+        let addressField = app.textFields["addressBarField"]
+        XCTAssertTrue(addressField.waitForExistence(timeout: 5))
+        navigate(app: app, addressField: addressField, to: "example.com")
+        assertAddressBarEventuallyShows(addressField, "https://example.com/", in: self)
+        let tabCount = app.buttons["tabCountLabel"].label
+        // The saved tabs are brought up to date a moment after a page loads.
+        Thread.sleep(forTimeInterval: 3)
+        app.terminate()
+
+        let relaunched = XCUIApplication()
+        launchApp(relaunched, extraArguments: ["-UITestRestoreSession"])
+        let restoredField = relaunched.textFields["addressBarField"]
+        XCTAssertTrue(restoredField.waitForExistence(timeout: 8))
+        assertAddressBarEventuallyShows(restoredField, "https://example.com/", in: self)
+        XCTAssertEqual(relaunched.buttons["tabCountLabel"].label, tabCount, "the same number of tabs should be open as before")
+    }
+
     /// Real New Tab page proof — found as a major, previously-
     /// undisclosed gap during a cross-source design sweep: this screen
     /// had stayed at its original Phase 1 cut (bookmarks row only) even
@@ -2000,7 +2021,7 @@ final class VisionIOSUITests: XCTestCase {
             XCTAssertTrue(app.buttons["homeCard_\(card)"].waitForExistence(timeout: 5), "the \(card) card should be on the homepage")
         }
 
-        // On the home page the address bar is the search box up top (the bottom one only appears on pages).
+        // The address bar at the bottom of the screen is the search box on the home page too (like Safari).
         let askInput = app.textFields["addressBarField"]
         XCTAssertTrue(askInput.waitForExistence(timeout: 5))
         askInput.tap()
@@ -2027,11 +2048,8 @@ final class VisionIOSUITests: XCTestCase {
         // only a real Ask VISION session was created alongside it).
         XCTAssertTrue(app.textFields["addressBarField"].waitForExistence(timeout: 5))
 
-        askInput.tap()
-        askInput.typeText("example.com")
-        app.buttons["newTabAskSubmit"].tap()
-
         let addressField = app.textFields["addressBarField"]
+        navigate(app: app, addressField: addressField, to: "example.com")
         assertAddressBarEventuallyShows(addressField, "https://example.com/", in: self)
     }
 
@@ -2168,13 +2186,14 @@ final class VisionIOSUITests: XCTestCase {
                 )
             }
         }
-        // On the home page the search box is at the top and there is no address bar at the bottom — only the button row.
+        // On the home page the search box is the address bar at the bottom, right above the button row (like Safari);
+        // the Ask VISION button is a full-width button up in the page.
         let field = app.textFields["addressBarField"].frame
         let aiMode = app.buttons["newTabAIMode"].frame
         XCTAssertGreaterThanOrEqual(aiMode.width, window.width - 60, "the AI Mode button should span the screen, got \(aiMode.width)")
-        XCTAssertGreaterThan(aiMode.minY, field.maxY - 8, "AI Mode sits under the search box")
-        XCTAssertLessThan(field.maxY, app.buttons["backButton"].frame.minY, "the home search box sits up top, above the button row")
-        XCTAssertLessThan(field.minY, window.height * 0.5, "the home search box is in the top half of the screen")
+        XCTAssertLessThan(aiMode.maxY, field.minY, "AI Mode is above the bottom search box")
+        XCTAssertLessThan(field.maxY, app.buttons["backButton"].frame.minY, "the search box sits right above the button row")
+        XCTAssertGreaterThan(field.minY, window.height * 0.6, "the home search box is in the lower part of the screen")
 
         // Header: both connection labels on one line, V mark on the same row.
         let online = app.buttons["homeModeOnline"]

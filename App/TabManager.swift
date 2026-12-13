@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import WebKit
 import VisionCore
 
@@ -20,6 +21,12 @@ final class TabManager: ObservableObject {
     @Published var splitRatio: Double = SplitLayout.defaultRatio
 
     private static let pinnedDefaultsKey = "vision.pinnedTabURLs"
+    /// Every ordinary tab, remembered between launches (see SessionTabs). The pinned list above stays for people updating from
+    /// a version that only remembered pinned tabs.
+    private static let sessionDefaultsKey = "vision.sessionTabs.v1"
+    /// True while last time's tabs are being put back, so the half-built list isn't saved over the real one.
+    private var isRestoring = false
+    private var tabObservers: [UUID: AnyCancellable] = [:]
 
     var activeTab: BrowserTab? {
         guard tabs.indices.contains(activeTabIndex) else { return nil }
@@ -35,6 +42,10 @@ final class TabManager: ObservableObject {
             self.focus(tab)
         }
         tabs.append(tab)
+        // Navigating, a title arriving, a tab being pinned: whatever changes, the saved tabs are brought up to date a moment later.
+        tabObservers[tab.id] = tab.objectWillChange
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.persistSession() }
         if countAsOpened { WellbeingManager.shared.recordTabOpened() }
         if switchToIt {
             activate(tab)
@@ -43,6 +54,7 @@ final class TabManager: ObservableObject {
             tab.isNewTab = false
             webView.load(URLRequest(url: destinationURL))
         }
+        persistSession()
         return tab
     }
 
@@ -54,6 +66,7 @@ final class TabManager: ObservableObject {
         }
         if let index = tabs.firstIndex(where: { $0.id == tab.id }) { activeTabIndex = index }
         tab.loadPendingIfNeeded()
+        persistSession()
     }
 
     func switchToTab(_ index: Int) {
@@ -89,6 +102,8 @@ final class TabManager: ObservableObject {
 
     func closeTab(_ tab: BrowserTab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tabObservers[tab.id] = nil
+        defer { persistSession() }
         // Closing one side of a split ends the split; the other side carries on as the one visible tab.
         if let pair = splitIDs, pair.contains(tab.id) {
             let partnerID = splitPrimaryID == tab.id ? splitSecondaryID : splitPrimaryID
@@ -142,7 +157,11 @@ final class TabManager: ObservableObject {
             // extra wipe step for no reason.
             configuration.websiteDataStore = .nonPersistent()
         }
-        return WKWebView(frame: .zero, configuration: configuration)
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        // A page's text cursor, selection and handles take the web view's tint, which would otherwise inherit the app's
+        // (white in dark mode): invisible on a white page. A fixed blue shows on light and dark pages alike.
+        webView.tintColor = .systemBlue
+        return webView
     }
 
     // MARK: - Split view
@@ -235,19 +254,70 @@ final class TabManager: ObservableObject {
     private func persistPinned() {
         let urls = PinnedTabs.sanitize(tabs.filter(\.isPinned).compactMap(\.pinURL))
         UserDefaults.standard.set(urls, forKey: Self.pinnedDefaultsKey)
+        persistSession()
     }
 
     /// Brings back last time's pinned tabs, quietly: each loads the first time it is shown.
     func restorePinnedTabs() {
         let saved = UserDefaults.standard.stringArray(forKey: Self.pinnedDefaultsKey) ?? []
         for url in PinnedTabs.sanitize(saved) {
-            let tab = createTab(url: nil, switchToIt: false, countAsOpened: false)
-            tab.isNewTab = false
-            tab.url = url
-            tab.title = FaviconCache.host(from: url) ?? url
-            tab.pendingURL = url
-            tab.isPinned = true
-            tab.pinURL = url
+            addRestoredTab(url: url, title: "", pinned: true)
         }
+    }
+
+    // MARK: - Remembering open tabs
+
+    /// Saves every ordinary tab (never a private one, never a blank New Tab) so they are still there at the next launch.
+    func persistSession() {
+        guard !isRestoring else { return }
+        let activeID = activeTab?.id
+        let candidates = tabs.filter { !$0.isPrivate }.map { tab in
+            (entry: SessionTabs.Entry(url: tab.isNewTab ? "" : tab.url, title: tab.title, isPinned: tab.isPinned), isActive: tab.id == activeID)
+        }
+        guard let data = SessionTabs.encode(SessionTabs.snapshot(tabs: candidates)) else { return }
+        UserDefaults.standard.set(data, forKey: Self.sessionDefaultsKey)
+    }
+
+    /// Reopens last time's tabs on the one that was on screen. Each loads its page the first time it is shown, so a lot of
+    /// tabs don't all load at once. With nothing saved (a first launch, or an update from a version that only kept pinned
+    /// tabs) it brings back just the pinned ones and a New Tab.
+    func restoreSession() {
+        // The UI tests need every launch to start clean (pinned tabs apart) unless a test asks for the real thing.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-UITestSkipSplash") && !arguments.contains("-UITestRestoreSession") {
+            restorePinnedTabs()
+            createTab(url: nil)
+            return
+        }
+        isRestoring = true
+        defer {
+            isRestoring = false
+            persistSession()
+        }
+        guard let data = UserDefaults.standard.data(forKey: Self.sessionDefaultsKey), let snapshot = SessionTabs.decode(data) else {
+            restorePinnedTabs()
+            createTab(url: nil)
+            return
+        }
+        for entry in snapshot.entries {
+            addRestoredTab(url: entry.url, title: entry.title, pinned: entry.isPinned)
+        }
+        if let index = snapshot.activeIndex, tabs.indices.contains(index) {
+            activate(tabs[index])
+        } else {
+            createTab(url: nil)
+        }
+    }
+
+    @discardableResult
+    private func addRestoredTab(url: String, title: String, pinned: Bool) -> BrowserTab {
+        let tab = createTab(url: nil, switchToIt: false, countAsOpened: false)
+        tab.isNewTab = false
+        tab.url = url
+        tab.title = title.isEmpty ? (FaviconCache.host(from: url) ?? url) : title
+        tab.pendingURL = url
+        tab.isPinned = pinned
+        tab.pinURL = pinned ? url : nil
+        return tab
     }
 }
