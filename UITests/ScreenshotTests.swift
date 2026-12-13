@@ -79,6 +79,41 @@ final class ScreenshotTests: XCTestCase {
         shot("07-offline-library")
     }
 
+    /// The home page as it looks now: bottom address bar, Favourites grid, Recently closed tabs (one page is closed first).
+    func test_09_homeWithRecentlyClosedTabs() {
+        let app = launch(extraArguments: ["-UITestRecentlyClosed"])
+        // A second tab holds a page; closing it from the switcher leaves it in "Recently closed tabs".
+        tapMore(app)
+        let newTab = element(app, "menu_newTab")
+        if newTab.waitForExistence(timeout: 6) { newTab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        settle(2)
+        go(app, to: "https://example.com")
+        settle(8)
+        let tabs = app.buttons["tabCountLabel"]
+        tabs.tap()
+        let blankRow = app.buttons.element(matching: NSPredicate(format: "identifier BEGINSWITH 'tabRow_' AND label CONTAINS 'New Tab'"))
+        if blankRow.waitForExistence(timeout: 6) { blankRow.tap() }
+        settle(1)
+        tabs.tap()
+        let pageRow = app.buttons.element(matching: NSPredicate(format: "identifier BEGINSWITH 'tabRow_' AND label CONTAINS 'example.com'"))
+        if pageRow.waitForExistence(timeout: 6) {
+            pageRow.swipeLeft()
+            let close = app.buttons.element(matching: NSPredicate(format: "identifier BEGINSWITH 'btnCloseTab_'"))
+            if close.waitForExistence(timeout: 5) { close.tap() }
+        }
+        let done = app.navigationBars.buttons["Done"]
+        if done.waitForExistence(timeout: 5) { done.tap() }
+        settle(4)
+        diagnose(app, "home-new")
+        shot("09-home-new-top")
+        // Scrolled down a little: Favourites, Recently closed tabs and the cards that follow.
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+        from.press(forDuration: 0.1, thenDragTo: to)
+        settle(2)
+        shot("10-home-new-lower")
+    }
+
     // MARK: Helpers
 
     /// Loads the demo article and closes Wikipedia's "install our app" banner.
@@ -95,9 +130,9 @@ final class ScreenshotTests: XCTestCase {
         settle(3)
     }
 
-    private func launch(realVisionAI: Bool = false) -> XCUIApplication {
+    private func launch(realVisionAI: Bool = false, extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-offline_model_opt_out", "YES", "-offline_model_prompt_dismissed", "YES", "-UITestSkipSplash"]
+        app.launchArguments += ["-offline_model_opt_out", "YES", "-offline_model_prompt_dismissed", "YES", "-UITestSkipSplash"] + extraArguments
         if !realVisionAI { app.launchArguments += ["-UITestDisableVisionAI"] }
         app.launch()
         _ = app.buttons["moreMenuButton"].waitForExistence(timeout: 15)
