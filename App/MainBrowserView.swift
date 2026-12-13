@@ -385,6 +385,17 @@ struct MainBrowserView: View {
                         // (?attr/colorSurface fill + #33808080 stroke).
                         .background(RoundedRectangle(cornerRadius: 20).fill(DesignSystem.addressField))
                         .overlay(RoundedRectangle(cornerRadius: 20).stroke(DesignSystem.addressFieldBorder, lineWidth: 1))
+                        // On the home page the bar is the search box, so it says so with a magnifying glass (like Safari's).
+                        .overlay(alignment: .leading) {
+                            if onHomePage {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(Color.white.opacity(0.6))
+                                    .padding(.leading, 14)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .accessibilityIdentifier("addressBarField")
                         .onChange(of: addressFocused) { focused in
                             // Tapping the bar shows the whole address, selected so typing replaces it.
