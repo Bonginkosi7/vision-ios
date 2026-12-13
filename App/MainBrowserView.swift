@@ -363,7 +363,13 @@ struct MainBrowserView: View {
             // home pane keeps its own search box, so only the Focus / Private markers show here.
             if showsAddressField {
                 HStack(spacing: 8) {
-                    TextField("Search or enter address", text: $addressText, onCommit: navigateFromAddressBar)
+                    // The pill is dark in every theme, so its text, placeholder and cursor are set to light ones outright:
+                    // with "Follow system" in Light mode they would otherwise come out dark on dark.
+                    TextField("", text: $addressText, prompt: Text("Search or enter address").foregroundColor(Color.white.opacity(0.6)))
+                        .onSubmit(navigateFromAddressBar)
+                        .foregroundStyle(.white)
+                        .tint(.white)
+                        .accessibilityLabel("Search or enter address")
                         .focused($addressFocused)
                         .multilineTextAlignment(addressFocused ? .leading : .center)
                         .textFieldStyle(.plain)
