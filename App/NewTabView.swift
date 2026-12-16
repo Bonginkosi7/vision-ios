@@ -136,6 +136,10 @@ struct NewTabView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            // Tapping empty space on the home page closes the keyboard (tiles, cards and buttons still take their own taps first).
+            .onTapGesture {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
             .frame(maxWidth: 820)
         }
         .environment(\.colorScheme, .dark)

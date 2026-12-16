@@ -12,6 +12,25 @@ final class VisionIOSUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// With the keyboard open on the home page, tapping empty space on the page closes it.
+    func test_tappingTheHomePageClosesTheKeyboard() {
+        let app = XCUIApplication()
+        launchApp(app)
+
+        let addressField = app.textFields["addressBarField"]
+        XCTAssertTrue(addressField.waitForExistence(timeout: 5))
+        addressField.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the address bar opens the keyboard")
+
+        let greeting = app.staticTexts["newTabGreeting"]
+        XCTAssertTrue(greeting.waitForExistence(timeout: 5))
+        // The right-hand end of the greeting's row is empty page, away from any control.
+        greeting.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
+        wait(for: [gone], timeout: 5)
+    }
+
     /// Structural smoke test: the address bar and tab count render on a
     /// fresh launch, and the New Tab page is showing (not a blank WebView,
     /// not a crash).
