@@ -30,6 +30,14 @@ enum LocalModelFile {
         return size == expectedBytes
     }
 
+    /// What the user is told, with the size, before any download starts (App Store guideline 4.2.3).
+    static func downloadDisclosure(onMobileData: Bool) -> String {
+        let base = "Offline Ask VISION needs a one-time download of \(sizeLabel). It is optional: VISION works without it, and Ask VISION still answers online."
+        return onMobileData
+            ? base + " You're on mobile data, so this will use \(sizeLabel) of your bundle."
+            : base + " Wi-Fi is recommended."
+    }
+
     static var sizeLabel: String {
         ByteCountFormatter.string(fromByteCount: expectedBytes, countStyle: .file)
     }
@@ -69,16 +77,6 @@ final class LocalModelManager: NSObject, ObservableObject, URLSessionDownloadDel
     var isOptedOut: Bool { UserDefaults.standard.bool(forKey: Self.optOutKey) }
 
     func setOptedOut(_ value: Bool) { UserDefaults.standard.set(value, forKey: Self.optOutKey) }
-
-    /// Starts the download by itself after launch — visible on the homepage with
-    /// Cancel — unless the model is there, it's running, or the user said no.
-    func autoStartIfNeeded() {
-        guard !isBusy, !isOptedOut, !isPausedByUser, !LocalModelFile.isDownloaded else { return }
-        // Someone who already tapped "Not now" on the card has declined it, even before the opt-out flag existed.
-        guard !UserDefaults.standard.bool(forKey: "offline_model_prompt_dismissed") else { return }
-        guard ConnectivityMonitor.shared.isOnline else { return }
-        start()
-    }
 
     var isDownloadingOrPaused: Bool {
         switch state {

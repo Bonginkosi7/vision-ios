@@ -4,6 +4,7 @@ import SwiftUI
 struct OfflineModelRow: View {
     @ObservedObject private var manager = LocalModelManager.shared
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
+    @State private var confirmingDownload = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -15,7 +16,7 @@ struct OfflineModelRow: View {
                      ? "Not downloaded. You're on mobile data — the download will use \(LocalModelFile.sizeLabel) of your bundle."
                      : "Not downloaded.")
                     .font(.footnote).foregroundStyle(.secondary)
-                Button("Download") { manager.start() }
+                Button("Download") { confirmingDownload = true }
                     .accessibilityIdentifier("offlineModelDownload")
             case .downloading(let progress):
                 ProgressView(value: progress)
@@ -47,11 +48,12 @@ struct OfflineModelRow: View {
                     .accessibilityIdentifier("offlineModelRemove")
             case .failed(let message):
                 Text(message).font(.footnote).foregroundStyle(.secondary)
-                Button("Download") { manager.start() }
+                Button("Download") { confirmingDownload = true }
                     .accessibilityIdentifier("offlineModelDownload")
             }
         }
         .padding(.vertical, 4)
+        .modifier(DownloadConfirmation(isPresented: $confirmingDownload, onMobileData: connectivity.isMetered) { manager.start() })
     }
 }
 
@@ -62,6 +64,7 @@ struct OfflineModelPromptCard: View {
     @ObservedObject private var manager = LocalModelManager.shared
     @ObservedObject private var connectivity = ConnectivityMonitor.shared
     @AppStorage("offline_model_prompt_dismissed") private var dismissed = false
+    @State private var confirmingDownload = false
 
     private var shouldShow: Bool {
         if dismissed { return false }
@@ -122,12 +125,13 @@ struct OfflineModelPromptCard: View {
             .homeCard(padding: 16)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("offlineModelPrompt")
+            .modifier(DownloadConfirmation(isPresented: $confirmingDownload, onMobileData: connectivity.isMetered) { manager.start() })
         }
     }
 
     private var buttons: some View {
         HStack(spacing: 12) {
-            Button(action: { manager.start() }) {
+            Button(action: { confirmingDownload = true }) {
                 Text("Download")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 18).frame(minHeight: 44)
@@ -138,6 +142,27 @@ struct OfflineModelPromptCard: View {
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("offlineModelPromptDismiss")
+        }
+    }
+}
+
+/// Asks before the offline model downloads, saying how big it is. Nothing
+/// is fetched until the person taps Download here.
+private struct DownloadConfirmation: ViewModifier {
+    @Binding var isPresented: Bool
+    let onMobileData: Bool
+    let start: () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Download offline Ask VISION (\(LocalModelFile.sizeLabel))?",
+            isPresented: $isPresented,
+            titleVisibility: .visible
+        ) {
+            Button("Download \(LocalModelFile.sizeLabel)") { start() }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text(LocalModelFile.downloadDisclosure(onMobileData: onMobileData))
         }
     }
 }
