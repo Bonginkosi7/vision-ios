@@ -373,7 +373,9 @@ struct MainBrowserView: View {
                         .keyboardType(.webSearch)
                         .submitLabel(.go)
                         .frame(height: 40)
-                        .padding(.horizontal, 14)
+                        // On the home page the magnifying glass sits at the left edge, so the text starts after it.
+                        .padding(.leading, onHomePage ? 40 : 14)
+                        .padding(.trailing, 14)
                         // Direct port of bg_address_bar.xml: a true pill (radius ==
                         // half the 40dp height) plus its own subtle 1dp stroke
                         // (?attr/colorSurface fill + #33808080 stroke).
