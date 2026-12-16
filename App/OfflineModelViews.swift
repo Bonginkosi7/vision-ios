@@ -115,8 +115,8 @@ struct OfflineModelPromptCard: View {
                     buttons
                 default:
                     Text(connectivity.isMetered
-                         ? "Ask questions with no internet. The \(LocalModelFile.sizeLabel) download will use your mobile data."
-                         : "Ask questions with no internet. One-time \(LocalModelFile.sizeLabel) download, kept on your phone.")
+                         ? "Ask questions without using internet connectivity. The \(LocalModelFile.sizeLabel) download will use your mobile data."
+                         : "Ask questions without using internet connectivity. One-time \(LocalModelFile.sizeLabel) download, kept on your phone.")
                         .font(.system(size: 13)).foregroundStyle(HomeTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     buttons
